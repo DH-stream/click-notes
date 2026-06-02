@@ -3,17 +3,25 @@
   "name": "Click Notes",
   "description": "Capture quick visual UI notes on web pages with low-friction click-to-comment flow.",
   "version": "0.1.0",
+
   "permissions": [
     "activeTab",
     "scripting",
     "storage",
-    "clipboardWrite"
+    "clipboardWrite",
+    "tabs"
   ],
+
+  "background": {
+    "service_worker": "background.js"
+  },
+
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
+
   "action": {
     "default_title": "Click Notes",
     "default_popup": "popup.html",
