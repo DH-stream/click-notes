@@ -2,18 +2,17 @@
   if (window.__CLICK_NOTES_LOADED__) return;
   window.__CLICK_NOTES_LOADED__ = true;
 
-  let captureEnabled = false;
+  let captureEnabled = true; // du kan koppla toggle senare
   let hovered = null;
-  let modalOpen = false;
-  let notes = []; // 👈 TEMPORÄRT IN-MINNE
-  let pinLayer = null;
+  let notes = [];
+  let layer = null;
 
   function ensureLayer() {
-    if (pinLayer && document.body.contains(pinLayer)) return pinLayer;
-    pinLayer = document.createElement("div");
-    pinLayer.id = "click-notes-layer";
-    document.body.appendChild(pinLayer);
-    return pinLayer;
+    if (layer && document.body.contains(layer)) return layer;
+    layer = document.createElement("div");
+    layer.id = "cn-layer";
+    document.body.appendChild(layer);
+    return layer;
   }
 
   function getRect(el) {
@@ -22,7 +21,7 @@
       x: Math.round(r.x + scrollX),
       y: Math.round(r.y + scrollY),
       width: Math.round(r.width),
-      height: Math.round(r.height),
+      height: Math.round(r.height)
     };
   }
 
@@ -30,15 +29,7 @@
     return (el.innerText || el.textContent || "")
       .replace(/\s+/g, " ")
       .trim()
-      .slice(0, 120);
-  }
-
-  function highlight(el) {
-    el.classList.add("cn-hover");
-  }
-
-  function clearHover(el) {
-    el?.classList.remove("cn-hover");
+      .slice(0, 140);
   }
 
   function resolveTarget(el) {
@@ -46,91 +37,86 @@
   }
 
   function renderPins() {
-    const layer = ensureLayer();
-    layer.innerHTML = "";
+    const l = ensureLayer();
+    l.innerHTML = "";
 
     notes.forEach((n, i) => {
-      const overlay = document.createElement("div");
-      overlay.className = "cn-overlay";
-      overlay.style.left = n.rect.x + "px";
-      overlay.style.top = n.rect.y + "px";
-      overlay.style.width = n.rect.width + "px";
-      overlay.style.height = n.rect.height + "px";
+      const pin = document.createElement("div");
+      pin.style.position = "absolute";
+      pin.style.left = n.rect.x + "px";
+      pin.style.top = n.rect.y + "px";
+      pin.style.width = "20px";
+      pin.style.height = "20px";
+      pin.style.background = "red";
+      pin.style.color = "white";
+      pin.style.fontSize = "12px";
+      pin.style.display = "flex";
+      pin.style.alignItems = "center";
+      pin.style.justifyContent = "center";
+      pin.style.borderRadius = "50%";
+      pin.style.zIndex = 999999;
+      pin.textContent = String(i + 1);
 
-      const badge = document.createElement("div");
-      badge.className = "cn-badge";
-      badge.textContent = String(i + 1);
-
-      overlay.appendChild(badge);
-      layer.appendChild(overlay);
+      l.appendChild(pin);
     });
   }
 
-  function onMove(e) {
-    if (!captureEnabled || modalOpen) return;
-    const el = resolveTarget(e.target);
-    if (hovered !== el) {
-      clearHover(hovered);
-      hovered = el;
-      highlight(el);
-    }
-  }
-
   function onClick(e) {
-    if (!captureEnabled || modalOpen) return;
+    if (!captureEnabled) return;
 
     const el = resolveTarget(e.target);
+    if (!el) return;
+
     e.preventDefault();
     e.stopPropagation();
 
-    const rect = getRect(el);
-
     notes.push({
-      element: el,
-      rect,
       text: getText(el),
+      rect: getRect(el),
       comment: ""
     });
 
     renderPins();
   }
 
-  async function copyExport() {
-    if (notes.length === 0) return;
-
-    modalOpen = true;
-
-    // 1. screenshot (FULLPAGE via background)
-    const resp = await chrome.runtime.sendMessage({
-      type: "CLICK_NOTES_CAPTURE_FULLPAGE"
-    });
-
-    const image = resp?.image;
-
-    // 2. build text
-    const text = [
+  function buildExportText() {
+    const lines = [
       "CLICK NOTES EXPORT",
       "",
-      "The image contains numbered markers matching notes below.",
+      "The screenshot contains numbered markers matching notes below.",
       ""
     ];
 
     notes.forEach((n, i) => {
-      text.push(`[${i + 1}]`);
-      text.push(n.text || "No text");
-      text.push("");
+      lines.push(`[${i + 1}]`);
+      lines.push(n.text || "No text");
+      lines.push("");
     });
 
-    const textBlob = new Blob([text.join("\n")], { type: "text/plain" });
+    return lines.join("\n");
+  }
 
-    // 3. clipboard (text + image)
+  async function copyExport() {
+    if (!notes.length) return;
+
+    // 1. screenshot från background
+    const resp = await chrome.runtime.sendMessage({
+      type: "CLICK_NOTES_CAPTURE"
+    });
+
+    const image = resp?.image;
+
+    // 2. text
+    const textBlob = new Blob([buildExportText()], {
+      type: "text/plain"
+    });
+
     const items = {
       "text/plain": textBlob
     };
 
     if (image) {
-      const res = await fetch(image);
-      const blob = await res.blob();
+      const blob = await (await fetch(image)).blob();
       items["image/png"] = blob;
     }
 
@@ -138,35 +124,21 @@
       new ClipboardItem(items)
     ]);
 
-    // 4. CLEAR EVERYTHING
+    // 3. clear state
     notes = [];
     ensureLayer().innerHTML = "";
-
-    modalOpen = false;
   }
 
-  function toggleCapture() {
-    captureEnabled = !captureEnabled;
-  }
-
-  document.addEventListener("mousemove", onMove, true);
   document.addEventListener("click", onClick, true);
 
-  // hotkeys
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      captureEnabled = false;
-      hovered = null;
-    }
-
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
       copyExport();
     }
-  });
 
-  // exposed (optional UI button can call this)
-  window.ClickNotes = {
-    copy: copyExport,
-    toggle: toggleCapture
-  };
+    if (e.key === "Escape") {
+      notes = [];
+      ensureLayer().innerHTML = "";
+    }
+  });
 })();
