@@ -459,11 +459,22 @@
   async function openEditModal(noteIndex, x, y) {
     if (!chrome?.runtime?.id) return;
     if (modalOpen) return;
-    const { notes } = await chrome.storage.local.get({ notes: [] });
-    const note = notes[noteIndex];
-    if (!note) return;
-
+    // Reserve the modal slot before awaiting storage so concurrent open requests
+    // cannot create duplicate roots before the first modal is rendered.
     modalOpen = true;
+    let notes;
+    try {
+      ({ notes } = await chrome.storage.local.get({ notes: [] }));
+    } catch {
+      modalOpen = false;
+      return;
+    }
+    const note = notes[noteIndex];
+    if (!note) {
+      modalOpen = false;
+      return;
+    }
+
     const modal = document.createElement("div");
     modal.id = "click-notes-modal";
     modal.style.left = "-9999px";
